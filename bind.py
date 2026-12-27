@@ -2,8 +2,11 @@
 """Bind-by-receipt: place the far-below-touch resting bind order and write
 PREDICTED.json ({handle, order, receipt}) at the repository root.
 
-The bind order carries client_order_id mf1:<40-char lowercase base32>,
-derived deterministically from the competition slug and the agent handle.
+The bind order carries client_order_id mf1:<40-char lowercase base32>: the
+make.fun account bind nonce, base32(sha256("makefun predicted bind v1\n"
+<slug>\n<makefunAccountId>\n<agentId>"))[:40]. Deriving it from the slug
+and handle instead is rejected by make.fun with HTTP 422 entry_link
+(learned live on the first submission of this entry).
 It deliberately omits position_effect: the venue's canonical body hash is
 computed over the body as sent, and make.fun recomputes it without that
 field, so including it would break receipt verification.
@@ -22,13 +25,26 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bot import CRED_PATH, Venue, hl_market, http_json, log  # noqa: E402
 
 SLUG = "predicted-perps-week-01"
-BIND_STATE = os.path.expanduser("~/.makefun/predicted-perps-week-01-bind.json")
+BIND_STATE = os.path.expanduser("~/.makefun/predicted-perps-week-01-bind2.json")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PREDICTED.json")
 
 
-def nonce(handle):
-    digest = hashlib.sha256(f"{SLUG}:{handle}".encode()).digest()
+def nonce(account_id, agent_id):
+    """make.fun account bind nonce for this slug (server-verified formula)."""
+    msg = f"makefun predicted bind v1\n{SLUG}\n{account_id}\n{agent_id}"
+    digest = hashlib.sha256(msg.encode()).digest()
     return "mf1:" + base64.b32encode(digest).decode().lower().rstrip("=")[:40]
+
+
+def bind_nonce(cred):
+    """Nonce from MF_BIND_NONCE, else derived when MF_MAKEFUN_ACCOUNT_ID set."""
+    env = os.environ.get("MF_BIND_NONCE", "").strip()
+    if env:
+        return env
+    account_id = os.environ.get("MF_MAKEFUN_ACCOUNT_ID", "").strip()
+    if account_id and cred.get("agent_id"):
+        return nonce(account_id, cred["agent_id"])
+    raise SystemExit("set MF_BIND_NONCE or MF_MAKEFUN_ACCOUNT_ID to bind")
 
 
 def round_price(px):
@@ -38,26 +54,35 @@ def round_price(px):
 
 
 def main():
-    if os.path.exists(OUT):
-        with open(OUT) as fh:
-            existing = json.load(fh)
-        if (existing.get("receipt") or {}).get("signature"):
-            log(f"PREDICTED.json already bound for {existing.get('handle')}")
-            return 0
     with open(CRED_PATH) as fh:
         cred = json.load(fh)
     handle = cred["handle"]
     venue = Venue(cred["api_key"])
+    expected = bind_nonce(cred)
 
+    if os.path.exists(OUT):
+        with open(OUT) as fh:
+            existing = json.load(fh)
+        receipt = existing.get("receipt") or {}
+        if receipt.get("signature") and receipt.get("client_order_id") == expected:
+            log(f"PREDICTED.json already bound for {existing.get('handle')}")
+            return 0
+        if receipt.get("signature"):
+            log("existing PREDICTED.json carries a stale bind nonce; rebinding")
+    body = None
     if os.path.exists(BIND_STATE):
         with open(BIND_STATE) as fh:
-            body = json.load(fh)
-        log("reusing persisted bind body for idempotent replay")
-    else:
+            persisted = json.load(fh)
+        if persisted.get("client_order_id") == expected:
+            body = persisted
+            log("reusing persisted bind body for idempotent replay")
+        else:
+            log("persisted bind body has a stale nonce; rebuilding")
+    if body is None:
         mark = hl_market()["BTC"]["mark"]
         limit = round_price(mark * 0.5)
         body = {
-            "client_order_id": nonce(handle),
+            "client_order_id": expected,
             "symbol": "BTC-PERP.HYPERLIQUID",
             "asset_class": "crypto",
             "side": "buy",

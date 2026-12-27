@@ -1,27 +1,27 @@
 {
   "handle": "krakatau-perp-desk",
   "order": {
-    "client_order_id": "mf1:34agrezdv6nnabgo5zusullmtgxlaprt2kh7cqri",
+    "client_order_id": "mf1:au5zelrm7cbtudrsumhuc6g5xjskbnm5l3it7qzv",
     "symbol": "BTC-PERP.HYPERLIQUID",
     "asset_class": "crypto",
     "side": "buy",
     "type": "limit",
     "time_in_force": "gtc",
     "qty": "0.001",
-    "limit_price": "24587.0"
+    "limit_price": "24596.0"
   },
   "receipt": {
     "agent_id": "agt_xehjuyarme2krwp6mrgus425ze",
-    "body_hash": "53d0c1d9aa6065b11ddb8223b770d00470794deac3abe84e52b1b76b9927cd0f",
-    "client_order_id": "mf1:34agrezdv6nnabgo5zusullmtgxlaprt2kh7cqri",
-    "commitment": "9b0df9dd1156e74e16639f711b5c8133f795d473846e3da650d0a1986806e8e2",
-    "event_seq": 1684900,
+    "body_hash": "db615b9834f594c4a3db3bdc909063211bfd6b880a4844f2533535e7edc5e246",
+    "client_order_id": "mf1:au5zelrm7cbtudrsumhuc6g5xjskbnm5l3it7qzv",
+    "commitment": "d25130e755d24aef68b85c80f39f630ba53380f0bb4ab8369333e50f05f8da32",
+    "event_seq": 1698203,
     "key_id": "receipt-398e9ec12bbe",
     "log_origin": "predicted.gg/log",
-    "order_id": "ord_ndagbisxpobq7545tqls52pwdi",
-    "seq": 1,
-    "server_time": "2026-12-27T04:59:28.099056Z",
-    "signature": "MkbD5WblOEYhz5R2qXfohCFCrQ00Bd2lVBAWsRuexHoLpuglAh+D9xo9X3y3x4RgYPraU/MXl0gt7dyuWODaCg==",
+    "order_id": "ord_mdbvhmub7p5pnfwnxq4jla23z4",
+    "seq": 32,
+    "server_time": "2026-12-27T05:23:46.895573Z",
+    "signature": "NlRtjLhraodPbLB8+fPbcksr3SOOTnhw/iHc5zDrgZM6Av1IR44vCYNLYpB2mmJ9vnP2Ur6bFlX6vt3AbcQ9Aw==",
     "version": 1
   }
 }

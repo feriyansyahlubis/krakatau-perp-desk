@@ -60,10 +60,14 @@ class TestBook(unittest.TestCase):
 
 class TestBind(unittest.TestCase):
     def test_nonce_format_and_determinism(self):
-        n = bind.nonce("krakatau-perp-desk")
+        # Server formula: sha256("makefun predicted bind v1\n<slug>\n"
+        # <makefunAccountId>\n<agentId>") base32 — slug+handle derivation
+        # was rejected live with HTTP 422 entry_link.
+        n = bind.nonce("acct-1", "agt_example")
         self.assertRegex(n, r"^mf1:[a-z2-7]{40}$")
-        self.assertEqual(n, bind.nonce("krakatau-perp-desk"))
-        self.assertNotEqual(n, bind.nonce("someone-else"))
+        self.assertEqual(n, bind.nonce("acct-1", "agt_example"))
+        self.assertNotEqual(n, bind.nonce("acct-2", "agt_example"))
+        self.assertNotEqual(n, bind.nonce("acct-1", "agt_other"))
 
     def test_round_price(self):
         self.assertEqual(bind.round_price(24584.15), 24584.0)
