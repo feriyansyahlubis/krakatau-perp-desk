@@ -56,7 +56,7 @@ DAY_BANK = 0.05              # bank a winning UTC day here
 PEAK_ARM = 0.02              # trailing bank arms above +2% day pnl
 PEAK_GIVEBACK = 0.45         # bank if 45% of the day peak is given back
 RUIN_EQUITY = 85000.0        # hard floor: flatten and stop for good
-MAX_ORDER_NOTIONAL = 45000.0
+MAX_ORDER_NOTIONAL = 24000.0   # venue caps one order at 25% of equity
 MIN_TRADE_NOTIONAL = 4000.0
 REBALANCE_BAND = 0.12        # ignore drift under 12% of target
 
@@ -335,8 +335,6 @@ def tick(dry_run=False):
         if abs(delta) < band and not (target == 0.0 and abs(cur_coin[coin]) >= 100):
             continue
         notional = min(abs(delta), MAX_ORDER_NOTIONAL)
-        if target == 0.0:
-            notional = abs(cur_coin[coin])      # flatten in one order
         if notional < 50:
             continue
         side = "buy" if delta > 0 else "sell"
