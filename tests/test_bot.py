@@ -44,7 +44,9 @@ class TestBook(unittest.TestCase):
         self.assertGreater(book["ETH"], 0)
         self.assertLessEqual(len(book), bot.MAX_NAMES)
         gross = sum(abs(v) for v in book.values())
-        self.assertAlmostEqual(gross, 100000.0 * gross_mult, delta=gross * 0.05)
+        # Per-name caps may pull gross below target, never above it.
+        self.assertLessEqual(gross, 100000.0 * gross_mult + 1.0)
+        self.assertGreaterEqual(gross, 0.8 * 100000.0 * gross_mult)
         self.assertLessEqual(abs(sum(book.values())),
                              bot.NET_CAP_SHARE * gross + 1.0)
         for v in book.values():

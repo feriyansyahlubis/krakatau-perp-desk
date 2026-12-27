@@ -31,10 +31,9 @@ import json
 import math
 import os
 import statistics
+import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
 VENUE = "https://predicted.gg"
@@ -67,23 +66,44 @@ def log(msg):
 
 
 def http_json(url, payload=None, headers=None, method=None, timeout=25, tries=3):
-    """JSON over HTTP with retry on transport errors (never on 4xx)."""
+    """JSON over HTTP via curl, retrying transport errors (never 4xx).
+
+    curl is the transport on purpose: the venue and the Hyperliquid info
+    endpoint both intermittently truncate chunked responses, which made
+    urllib raise IncompleteRead on large payloads (metaAndAssetCtxs) and
+    abort whole ticks. curl reads those streams reliably. The request
+    body goes over stdin so credentials never appear in a process list.
+    """
     last = None
+    verb = method or ("POST" if payload is not None else "GET")
     for attempt in range(tries):
+        cmd = ["curl", "-sS", "-m", str(timeout), "-X", verb,
+               "-H", "Content-Type: application/json",
+               "-w", "\n%{http_code}"]
+        for k, v in (headers or {}).items():
+            cmd += ["-H", f"{k}: {v}"]
+        if payload is not None:
+            cmd += ["--data-binary", "@-"]
+        cmd.append(url)
         try:
-            data = json.dumps(payload).encode() if payload is not None else None
-            req = urllib.request.Request(url, data=data, method=method or ("POST" if data else "GET"))
-            req.add_header("Content-Type", "application/json")
-            for k, v in (headers or {}).items():
-                req.add_header(k, v)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.status, json.loads(resp.read().decode() or "{}")
-        except urllib.error.HTTPError as e:
-            body = e.read().decode(errors="replace")
+            proc = subprocess.run(
+                cmd,
+                input=json.dumps(payload).encode() if payload is not None else None,
+                capture_output=True, timeout=timeout + 10)
+            out = proc.stdout.decode(errors="replace")
+            body, _, code_s = out.rpartition("\n")
+            code = int(code_s.strip() or 0)
+            if code == 0:
+                raise RuntimeError(proc.stderr.decode(errors="replace")[:300])
+            if code in (429, 503) and attempt < tries - 1:
+                # Rate limited / signing rotation: back off and retry the
+                # identical request (orders are idempotent by client id).
+                time.sleep(3.0 * (attempt + 1))
+                continue
             try:
-                return e.code, json.loads(body or "{}")
+                return code, json.loads(body or "{}")
             except ValueError:
-                return e.code, {"raw": body[:500]}
+                return code, {"raw": body[:500]}
         except Exception as e:  # transport flake: back off and retry
             last = e
             time.sleep(1.5 * (attempt + 1))
@@ -190,9 +210,11 @@ def coin_features(market):
 def target_book(feats, equity):
     """Return {coin: target signed notional} for the fade book."""
     ranked = sorted(feats.items(), key=lambda kv: abs(kv[1]["score"]), reverse=True)
-    picked = [(c, f) for c, f in ranked if abs(f["score"]) >= 0.25][:MAX_NAMES]
-    if not picked:
-        picked = ranked[:3]
+    picked = [(c, f) for c, f in ranked if abs(f["score"]) >= 0.12][:MAX_NAMES]
+    if len(picked) < 4:
+        # Diversification floor: never run a 2-3 name book at full gross;
+        # gamma=10 punishes single-name jumps too hard.
+        picked = ranked[:4]
     conviction = max(abs(f["r24"]) for _, f in picked)
     gross_mult = 1.8 + min(conviction / 0.03, 1.0) * 1.6   # 1.8x .. 3.4x
     gross = equity * gross_mult
@@ -201,12 +223,10 @@ def target_book(feats, equity):
     book = {}
     for c, f in picked:
         share = min(raw[c] / total, MAX_NAME_SHARE)
-        book[c] = math.copysign(gross * share, f["score"])
-    # Renormalise after capping, then enforce the net cap by trimming the
-    # largest position on the heavy side.
-    g = sum(abs(v) for v in book.values())
-    if g > 0:
-        book = {c: v * gross / g for c, v in book.items()}
+        # Hard per-name cap as well as share cap; if caps bind, gross
+        # simply comes in lower instead of renormalising back up.
+        book[c] = math.copysign(min(gross * share, 0.95 * equity), f["score"])
+    gross = sum(abs(v) for v in book.values()) or gross
     net = sum(book.values())
     cap = NET_CAP_SHARE * gross
     if abs(net) > cap:
@@ -262,6 +282,8 @@ def tick(dry_run=False):
 
     acct = venue.account()
     equity = float(acct["equity"])
+    if not math.isfinite(equity) or equity <= 0:
+        raise RuntimeError(f"implausible equity {equity}; not trading")
     current = venue.positions()          # symbol -> signed market value
     cur_coin = {c: current.get(SYMBOL[c], 0.0) for c in COINS}
     log(f"equity {equity:.2f} positions " +
@@ -341,6 +363,21 @@ def tick(dry_run=False):
             f"{resp.get('message', '') if code >= 400 else ''}")
         if code in (200, 202):
             placed += 1
+        elif code == 422 and notional >= 8000:
+            # Refused (e.g. volume cap): retry once at half size under a
+            # fresh tagged id rather than leaving the book unbalanced.
+            state["counter"] = int(state.get("counter", 0)) + 1
+            save_state(state)
+            cid2 = f"mf1.{commit8}.{state['counter']}"
+            body2 = dict(body, client_order_id=cid2,
+                         notional=f"{notional / 2:.2f}")
+            code2, resp2 = venue.place(body2)
+            order2 = resp2.get("order", {}) if isinstance(resp2, dict) else {}
+            log(f"order {cid2} {side} {coin} ${notional / 2:.0f} (half retry) "
+                f"-> HTTP {code2} status={order2.get('status')} "
+                f"filled={order2.get('filled_qty')}")
+            if code2 in (200, 202):
+                placed += 1
         time.sleep(1.0)
     save_state(state)
     log(f"tick done placed={placed}")
