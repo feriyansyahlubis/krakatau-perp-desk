@@ -41,7 +41,7 @@ def main():
     if os.path.exists(OUT):
         with open(OUT) as fh:
             existing = json.load(fh)
-        if existing.get("receipt", {}).get("signature"):
+        if (existing.get("receipt") or {}).get("signature"):
             log(f"PREDICTED.json already bound for {existing.get('handle')}")
             return 0
     with open(CRED_PATH) as fh:
